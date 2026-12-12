@@ -1,6 +1,6 @@
 using Godot;
 
-// Arcade car physics: grip, drift, nitro, off-road slowdown
+// Arcade car physics: grip, drift, nitro, off-road slowdown, barrier collision, smoke
 public partial class CarController : Node3D
 {
     public CarModel Model;
@@ -20,11 +20,43 @@ public partial class CarController : Node3D
 
     float steerSmooth;
     int roadIdx;
+    CpuParticles3D smokeL, smokeR;
+
+    CpuParticles3D MakeSmoke(Vector3 pos)
+    {
+        var mat = new StandardMaterial3D
+        {
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+            BillboardMode = BaseMaterial3D.BillboardModeEnum.Enabled,
+            VertexColorUseAsAlbedo = true,
+            AlbedoColor = Colors.White
+        };
+        var p = new CpuParticles3D
+        {
+            Emitting = false, Amount = 30, Lifetime = 0.9f,
+            Direction = new Vector3(0, 1, 0), Spread = 35f,
+            InitialVelocityMin = 0.5f, InitialVelocityMax = 2f,
+            Gravity = new Vector3(0, 0.5f, 0),
+            ScaleAmountMin = 0.9f, ScaleAmountMax = 1.8f,
+            Position = pos, LocalCoords = false,
+            Mesh = new QuadMesh { Size = new Vector2(1, 1), Material = mat },
+            ColorRamp = new Gradient
+            {
+                Colors = new[] { new Color(1, 1, 1, 0.6f), new Color(1, 1, 1, 0f) },
+                Offsets = new[] { 0f, 1f }
+            }
+        };
+        AddChild(p);
+        return p;
+    }
 
     public override void _Ready()
     {
         Rotation = new Vector3(0, Yaw, 0);
         if (Road != null) roadIdx = Road.NearestIndex(Position);
+        smokeL = MakeSmoke(new Vector3(-0.95f, 0.25f, 1.4f));
+        smokeR = MakeSmoke(new Vector3(0.95f, 0.25f, 1.4f));
     }
 
     void ReadPlayerInput()
@@ -97,14 +129,32 @@ public partial class CarController : Node3D
 
         Velocity = fwd * vf + right * vr;
         GlobalPosition += Velocity * dt;
-        ForwardSpeed = vf;
+
+        // ---- barrier collision ----
+        if (Road != null)
+        {
+            Vector3 rt = Road.Right(roadIdx);
+            float lat = (GlobalPosition - Road.Points[roadIdx]).Dot(rt);
+            float lim = Road.HalfWidth + 2.8f;
+            if (Mathf.Abs(lat) > lim)
+            {
+                float sgn = Mathf.Sign(lat);
+                GlobalPosition -= rt * sgn * (Mathf.Abs(lat) - lim);
+                float vn = Velocity.Dot(rt) * sgn;
+                if (vn > 0f) Velocity -= rt * sgn * vn * 1.3f;
+                Velocity *= 0.985f;
+            }
+        }
+        ForwardSpeed = Velocity.Dot(fwd);
 
         // ---- visuals ----
+        bool smoke = drifting || (Boosting && Mathf.Abs(ForwardSpeed) < 30f);
+        smokeL.Emitting = smoke; smokeR.Emitting = smoke;
         if (Model != null)
         {
-            foreach (var s in Model.Spinners) s.RotateX(-vf * dt / 0.38f);
+            foreach (var s in Model.Spinners) s.RotateX(-ForwardSpeed * dt / CarGenerator.WheelRadius);
             foreach (var p in Model.FrontPivots) p.Rotation = new Vector3(0, -steerSmooth * 0.5f, 0);
-            Model.Body.Rotation = new Vector3(0, 0, steerSmooth * 0.05f * Mathf.Clamp(Mathf.Abs(vf) / MaxSpeed, 0f, 1f));
+            Model.Body.Rotation = new Vector3(0, 0, steerSmooth * 0.05f * Mathf.Clamp(Mathf.Abs(ForwardSpeed) / MaxSpeed, 0f, 1f));
             Model.Flames.Visible = Boosting;
         }
     }

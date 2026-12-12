@@ -2,9 +2,23 @@ using Godot;
 
 public partial class UIManager : CanvasLayer
 {
+    const string LinesShader = @"
+shader_type canvas_item;
+uniform float intensity = 0.0;
+float ln_hash(float x) { return fract(sin(x * 127.1) * 43758.5453); }
+void fragment() {
+    vec2 uv = UV - 0.5;
+    float r = length(uv);
+    float a = atan(uv.y, uv.x);
+    float l = ln_hash(floor(a * 60.0) + floor(TIME * 20.0) * 7.0);
+    float m = smoothstep(0.25, 0.75, r) * step(0.85, l) * intensity;
+    COLOR = vec4(1.0, 1.0, 1.0, m * 0.35);
+}";
+
     public CarController Player;
     Label speed, lap, pos, time, banner;
     ProgressBar nitro;
+    ShaderMaterial lines;
 
     Label MakeLabel(int size, HorizontalAlignment align)
     {
@@ -25,6 +39,11 @@ public partial class UIManager : CanvasLayer
 
     public override void _Ready()
     {
+        lines = new ShaderMaterial { Shader = new Shader { Code = LinesShader } };
+        var rect = new ColorRect { Color = Colors.White, Material = lines, MouseFilter = Control.MouseFilterEnum.Ignore };
+        Place(rect, 0, 1, 0, 1, 0, 0, 0, 0);
+        AddChild(rect);
+
         speed = MakeLabel(48, HorizontalAlignment.Center);
         Place(speed, 0.3f, 0.7f, 1, 1, 0, -120, 0, -55);
         lap = MakeLabel(34, HorizontalAlignment.Left);
@@ -55,5 +74,7 @@ public partial class UIManager : CanvasLayer
         if (Player == null) return;
         speed.Text = $"{(int)Mathf.Abs(Player.ForwardSpeed * 3.6f)} km/h";
         nitro.Value = Player.Nitro;
+        float f = Mathf.Clamp(Mathf.Abs(Player.ForwardSpeed) / Player.MaxSpeed, 0f, 1.4f);
+        lines.SetShaderParameter("intensity", Player.Boosting ? 1f : Mathf.Max(0f, f - 0.7f) * 1.5f);
     }
 }

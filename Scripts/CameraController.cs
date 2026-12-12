@@ -5,7 +5,7 @@ public partial class CameraController : Camera3D
     public CarController Target;
     float yaw, dist = 7.5f;
 
-    public override void _Ready() { Far = 3000f; Near = 0.2f; if (Target != null) yaw = Target.Yaw; }
+    public override void _Ready() { Far = 3000f; Near = 0.3f; if (Target != null) yaw = Target.Yaw; }
 
     public override void _Process(double delta)
     {

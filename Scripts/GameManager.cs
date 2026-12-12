@@ -5,16 +5,40 @@ public partial class GameManager : Node3D
 {
     const string SkyShader = @"
 shader_type sky;
+uniform vec3 sun_dir = vec3(0.4, 0.6, 0.5);
+float sy_hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float sy_noise(vec2 p) {
+    vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(sy_hash(i), sy_hash(i + vec2(1.0, 0.0)), f.x),
+               mix(sy_hash(i + vec2(0.0, 1.0)), sy_hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float sy_fbm(vec2 p) {
+    float v = 0.0; float a = 0.5;
+    for (int i = 0; i < 4; i++) { v += a * sy_noise(p); p *= 2.0; a *= 0.5; }
+    return v;
+}
 void sky() {
-    float h = clamp(EYEDIR.y, 0.0, 1.0);
-    vec3 top = vec3(0.10, 0.32, 0.78);
-    vec3 hor = vec3(0.78, 0.89, 1.0);
-    COLOR = mix(hor, top, pow(h, 0.5));
+    vec3 d = normalize(EYEDIR);
+    float h = clamp(d.y, 0.0, 1.0);
+    vec3 zenith = vec3(0.10, 0.28, 0.68);
+    vec3 horizon = vec3(0.72, 0.84, 0.96);
+    vec3 col = mix(horizon, zenith, pow(h, 0.45));
+    float sd = max(dot(d, normalize(sun_dir)), 0.0);
+    col += vec3(1.0, 0.85, 0.55) * pow(sd, 6.0) * 0.30;
+    col += vec3(1.0, 0.95, 0.8) * smoothstep(0.9992, 0.9997, sd) * 4.0;
+    if (d.y > 0.02) {
+        vec2 uv = d.xz / (d.y + 0.2) * 1.6;
+        float c = smoothstep(0.50, 0.80, sy_fbm(uv * 1.1));
+        float shade = mix(0.78, 1.0, sy_noise(uv * 3.0));
+        col = mix(col, vec3(1.0) * shade, c * 0.9 * smoothstep(0.02, 0.22, d.y));
+    }
+    if (d.y < 0.0) col = horizon * 0.92;
+    COLOR = col;
 }";
 
     public override void _Ready()
     {
-        GetViewport().Msaa3D = Viewport.Msaa.Msaa2X;
+        GetViewport().Msaa3D = Viewport.Msaa.Msaa4X;
         BuildEnvironment();
 
         var road = new RoadGenerator { Name = "Road" };
@@ -64,29 +88,37 @@ void sky() {
 
     void BuildEnvironment()
     {
-        var sky = new Sky { SkyMaterial = new ShaderMaterial { Shader = new Shader { Code = SkyShader } } };
+        var sunRot = new Vector3(Mathf.DegToRad(-50f), Mathf.DegToRad(-30f), 0f);
+        Vector3 sunDir = Basis.FromEuler(sunRot).Z;
+
+        var skyMat = new ShaderMaterial { Shader = new Shader { Code = SkyShader } };
+        skyMat.SetShaderParameter("sun_dir", sunDir);
+
         var env = new Godot.Environment
         {
             BackgroundMode = Godot.Environment.BGMode.Sky,
-            Sky = sky,
+            Sky = new Sky { SkyMaterial = skyMat },
             AmbientLightSource = Godot.Environment.AmbientSource.Color,
-            AmbientLightColor = new Color(0.62f, 0.72f, 0.85f),
-            AmbientLightEnergy = 0.7f,
+            AmbientLightColor = new Color(0.60f, 0.70f, 0.85f),
+            AmbientLightEnergy = 0.55f,
             TonemapMode = Godot.Environment.ToneMapper.Filmic,
+            AdjustmentEnabled = true,
+            AdjustmentContrast = 1.10f,
+            AdjustmentSaturation = 1.18f,
             FogEnabled = true,
-            FogLightColor = new Color(0.78f, 0.89f, 1f),
-            FogDensity = 0.0007f
+            FogLightColor = new Color(0.72f, 0.84f, 0.96f),
+            FogDensity = 0.00025f
         };
         AddChild(new WorldEnvironment { Environment = env });
 
-        var sun = new DirectionalLight3D
+        AddChild(new DirectionalLight3D
         {
-            RotationDegrees = new Vector3(-50, -30, 0),
-            LightEnergy = 1.3f,
+            Rotation = sunRot,
+            LightColor = new Color(1f, 0.95f, 0.85f),
+            LightEnergy = 1.45f,
             ShadowEnabled = true,
             DirectionalShadowMode = DirectionalLight3D.ShadowMode.Orthogonal,
-            DirectionalShadowMaxDistance = 120f
-        };
-        AddChild(sun);
+            DirectionalShadowMaxDistance = 130f
+        });
     }
 }
